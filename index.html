@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BBA — Autonomous Drone Software</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Bebas+Neue&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#020507;--surface:#060c12;--panel:#0a1520;--border:#1a2a3a;
+  --acc:#00c8ff;--red:#ff3a00;--green:#00ff88;
+  --text:#d0e4f0;--muted:#4a6070;--white:#f4faff;
+  --mono:'Share Tech Mono',monospace;
+  --disp:'Bebas Neue',sans-serif;
+  --body:'DM Sans',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-snap-type:y mandatory;overflow-y:scroll;overflow-x:hidden;scroll-behavior:smooth}
+body{background:var(--bg);font-family:var(--body);color:var(--text)}
+
+/* each slide = full viewport */
+.slide{
+  min-height:100vh;
+  scroll-snap-align:start;
+  scroll-snap-stop:always;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  overflow:hidden;
+}
+
+/* fixed nav */
+#nav{
+  position:fixed;top:0;left:0;right:0;z-index:100;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:18px 60px;
+  background:linear-gradient(180deg,rgba(2,5,7,.95) 0%,transparent 100%);
+}
+.logo{font-family:var(--disp);font-size:24px;letter-spacing:6px;color:var(--white)}
+.logo em{color:var(--acc);font-style:normal}
+.nav-cta{font-family:var(--mono);font-size:11px;letter-spacing:2px;padding:11px 24px;border:1px solid var(--acc);color:var(--acc);background:transparent;text-decoration:none;text-transform:uppercase;transition:all .2s}
+.nav-cta:hover{background:var(--acc);color:var(--bg)}
+
+/* progress dots on right */
+#pdots{
+  position:fixed;right:28px;top:50%;transform:translateY(-50%);
+  display:flex;flex-direction:column;gap:10px;z-index:100;
+}
+.pdot{width:7px;height:7px;border-radius:50%;background:var(--muted);cursor:pointer;transition:all .3s}
+.pdot.on{background:var(--acc);transform:scale(1.5)}
+
+/* scroll hint */
+.scroll-hint{
+  position:absolute;bottom:32px;left:50%;transform:translateX(-50%);
+  font-family:var(--mono);font-size:10px;letter-spacing:3px;color:var(--muted);
+  text-transform:uppercase;display:flex;flex-direction:column;align-items:center;gap:8px;
+  animation:bob 2s ease-in-out infinite;
+}
+@keyframes bob{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(6px)}}
+.scroll-hint::after{content:'↓';font-size:18px;color:var(--acc)}
+
+/* scanline */
+.scanline{position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(transparent,rgba(0,200,255,.05),transparent);animation:scan 10s linear infinite;pointer-events:none;z-index:3}
+@keyframes scan{from{top:-2px}to{top:100%}}
+
+/* bg canvas */
+canvas.bgc{position:absolute;inset:0;width:100%;height:100%;z-index:0}
+
+/* inner layout */
+.inner{position:relative;z-index:2;padding:100px 80px 80px;flex:1;display:flex;flex-direction:column;justify-content:center}
+.inner.mid{align-items:center;text-align:center}
+.inner.split{flex-direction:row;align-items:center;gap:80px}
+.L{flex:1;min-width:0}.R{flex:1;min-width:0}
+
+/* —— TYPOGRAPHY —— */
+.eye{
+  font-family:var(--mono);font-size:13px;letter-spacing:4px;
+  color:var(--acc);text-transform:uppercase;margin-bottom:20px;
+}
+.H{
+  font-family:var(--disp);line-height:.92;
+  color:var(--white);letter-spacing:2px;
+}
+.H .a{color:var(--acc)}.H .d{color:var(--muted)}.H .r{color:var(--red)}
+
+/* body text — LARGE and readable */
+.lead{
+  font-size:22px;line-height:1.65;color:var(--text);
+  margin-top:28px;font-weight:300;max-width:780px;
+}
+.lead strong{color:var(--white);font-weight:500}
+
+/* feature list */
+.flist{margin-top:36px;border:1px solid var(--border)}
+.frow{display:flex;align-items:flex-start;gap:28px;padding:26px 32px;border-bottom:1px solid var(--border)}
+.frow:last-child{border-bottom:none}
+.fmark{font-family:var(--mono);font-size:18px;min-width:36px;padding-top:2px}
+.fmark.x{color:var(--red)}.fmark.ok{color:var(--acc)}
+.ftitle{font-size:20px;color:var(--white);font-weight:500;margin-bottom:8px}
+.fsub{font-size:16px;color:var(--text);line-height:1.55}
+
+/* stat big */
+.bignum{
+  font-family:var(--disp);font-size:clamp(100px,14vw,180px);
+  color:var(--acc);line-height:.85;letter-spacing:-3px;
+}
+.bignum sub{font-size:.3em;color:var(--muted);vertical-align:top;margin-top:.25em;letter-spacing:0}
+.biglabel{font-family:var(--mono);font-size:14px;letter-spacing:3px;color:var(--muted);text-transform:uppercase;margin-top:14px}
+
+/* metrics row */
+.metrics{display:flex;gap:52px;margin-top:44px;flex-wrap:wrap}
+.mv{font-family:var(--disp);font-size:60px;color:var(--white);line-height:1;letter-spacing:2px}
+.mv sub{font-size:26px;color:var(--acc);vertical-align:top;margin-top:5px}
+.mk{font-family:var(--mono);font-size:11px;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-top:8px}
+
+/* card grid */
+.cgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border);border:1px solid var(--border);margin-top:44px}
+.card{background:var(--panel);padding:32px 28px;position:relative;overflow:hidden}
+.card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--acc),transparent)}
+.card-icon{font-family:var(--mono);font-size:11px;color:var(--acc);letter-spacing:3px;text-transform:uppercase;margin-bottom:14px}
+.card-title{font-family:var(--disp);font-size:30px;color:var(--white);letter-spacing:2px;margin-bottom:12px}
+.card-body{font-size:15px;color:var(--text);line-height:1.6}
+
+/* sim */
+.simtabs{display:flex;border:1px solid var(--border);width:fit-content;margin-bottom:18px}
+.stab{font-family:var(--mono);font-size:11px;letter-spacing:2px;padding:12px 24px;background:transparent;color:var(--muted);border:none;border-right:1px solid var(--border);cursor:pointer;text-transform:uppercase;transition:all .2s}
+.stab:last-child{border-right:none}.stab.on{background:var(--acc);color:var(--bg)}
+.simwrap{position:relative;background:#010306;border:1px solid var(--border);height:420px}
+#simCv{width:100%;height:100%;display:block}
+.shudL{position:absolute;top:14px;left:14px;font-family:var(--mono);font-size:12px;color:var(--acc);line-height:2}
+.shudR{position:absolute;top:14px;right:14px;font-family:var(--mono);font-size:12px;text-align:right;line-height:2}
+.struth{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:11px;letter-spacing:3px;color:rgba(255,58,0,.6);text-transform:uppercase;white-space:nowrap}
+
+/* tags */
+.tags{display:flex;gap:10px;flex-wrap:wrap;margin-top:28px}
+.tag{font-family:var(--mono);font-size:11px;letter-spacing:2px;padding:9px 18px;border:1px solid var(--border);color:var(--muted);text-transform:uppercase}
+
+/* CTA buttons */
+.btn-big{font-family:var(--disp);font-size:26px;letter-spacing:5px;padding:22px 64px;background:var(--acc);color:var(--bg);border:none;cursor:pointer;clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%);text-decoration:none;display:inline-block;transition:all .2s}
+.btn-big:hover{background:#fff}
+.btn-out{font-family:var(--mono);font-size:14px;letter-spacing:2px;padding:20px 40px;border:1px solid var(--border);color:var(--text);text-decoration:none;transition:all .2s}
+.btn-out:hover{border-color:var(--acc);color:var(--acc)}
+
+/* inline color */
+.al{color:var(--acc)}.gl{color:var(--green)}.rl{color:var(--red)}
+
+/* deployment boxes */
+.dep-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);border:1px solid var(--border)}
+.dep{background:var(--panel);padding:28px;text-align:center}
+.dep-cc{font-family:var(--disp);font-size:56px;color:var(--white);letter-spacing:3px;line-height:1}
+.dep-name{font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:2px;margin-top:6px;text-transform:uppercase}
+.dep-sub{font-family:var(--mono);font-size:11px;color:var(--acc);margin-top:8px;line-height:1.6}
+</style>
+</head>
+<body>
+
+<div id="nav">
+  <div class="logo">BBA<em>.</em></div>
+  <a href="mailto:info@bbavtol.com" class="nav-cta">Request Demo</a>
+</div>
+
+<div id="pdots"></div>
+
+<!-- —— S1 TITLE —— -->
+<section class="slide" id="s1">
+  <canvas class="bgc" id="c1"></canvas>
+  <div class="scanline"></div>
+  <div class="inner mid">
+    <div class="eye">// BBA Teknoloji · Autonomous Drone Software Platform</div>
+    <div class="H" style="font-size:clamp(80px,10vw,150px)">
+      THE DRONE<br>DOESN'T MATTER.<br><span class="a">THE SYSTEM DOES.</span>
+    </div>
+    <div class="lead" style="margin-top:32px">
+      We build the software brain that makes <strong>any drone</strong> autonomous —
+      GPS-denied, collision-aware, swarm-ready.<br>
+      One platform. Any hardware. Deployed in 3 countries.
+    </div>
+    <div class="metrics">
+      <div><div class="mv">0<sub>GPS</sub></div><div class="mk">Required</div></div>
+      <div><div class="mv">±8<sub>cm</sub></div><div class="mk">Indoor Accuracy</div></div>
+      <div><div class="mv">24<sub>+</sub></div><div class="mk">Drone Swarm</div></div>
+      <div><div class="mv">1</div><div class="mk">Operator / Fleet</div></div>
+    </div>
+  </div>
+  <div class="scroll-hint">Scroll to explore</div>
+</section>
+
+<!-- —— S2 PROBLEM —— -->
+<section class="slide" id="s2" style="background:var(--surface)">
+  <canvas class="bgc" id="c2"></canvas>
+  <div class="scanline"></div>
+  <div class="inner split">
+    <div class="L">
+      <div class="eye">// Why existing drones fail</div>
+      <div class="H" style="font-size:clamp(56px,7vw,104px)">
+        DRONES ARE<br><span class="r">USELESS</span><br>
+        WITHOUT THE<br><span class="a">RIGHT SOFTWARE.</span>
+      </div>
+    </div>
+    <div class="R">
+      <div class="flist">
+        <div class="frow">
+          <div class="fmark x">✕</div>
+          <div>
+            <div class="ftitle">GPS gets jammed — drone goes blind</div>
+            <div class="fsub">Inside buildings, tunnels, and under electronic warfare GPS fails immediately. Most drones become uncontrollable.</div>
+          </div>
+        </div>
+        <div class="frow">
+          <div class="fmark x">✕</div>
+          <div>
+            <div class="ftitle">Every drone needs a trained pilot</div>
+            <div class="fsub">1 drone = 1 operator. You can't scale that. You can't respond in 60 seconds with that.</div>
+          </div>
+        </div>
+        <div class="frow">
+          <div class="fmark x">✕</div>
+          <div>
+            <div class="ftitle">No real collision intelligence</div>
+            <div class="fsub">Smoke, darkness, rubble — existing avoidance systems fail in exactly the environments where you need them most.</div>
+          </div>
+        </div>
+        <div class="frow">
+          <div class="fmark x">✕</div>
+          <div>
+            <div class="ftitle">Locked to one hardware brand</div>
+            <div class="fsub">DJI software runs on DJI only. No unified command layer. Every new drone means starting from scratch.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- —— S3 SYSTEM —— -->
+<section class="slide" id="s3">
+  <canvas class="bgc" id="c3"></canvas>
+  <div class="scanline"></div>
+  <div class="inner mid">
+    <div class="eye">// BBA Software Platform — What We Built</div>
+    <div class="H" style="font-size:clamp(60px,7.5vw,114px)">
+      ONE SYSTEM.<br><span class="a">ANY DRONE.</span><br><span class="d">EVERYWHERE.</span>
+    </div>
+    <div class="lead">
+      BBA runs on DJI, ArduPilot, PX4, and custom hardware.
+      <strong>The drone is the body. We are the brain.</strong>
+      Swap the hardware — keep the intelligence.
+    </div>
+    <div class="cgrid">
+      <div class="card">
+        <div class="card-icon">// Module 1</div>
+        <div class="card-title">GPS-DENIED FLIGHT</div>
+        <div class="card-body">SLAM-based navigation with ±8cm precision. Works inside buildings, tunnels, underground — no GPS needed at all.</div>
+      </div>
+      <div class="card">
+        <div class="card-icon">// Module 2</div>
+        <div class="card-title">COLLISION AVOIDANCE</div>
+        <div class="card-body">360° real-time detection. Active in smoke, darkness, rubble. Zero millisecond reaction. No visibility required.</div>
+      </div>
+      <div class="card">
+        <div class="card-icon">// Module 3</div>
+        <div class="card-title">SWARM GCS</div>
+        <div class="card-body">1 operator controls 24+ drones simultaneously. AI routing, formation flying, autonomous zone coverage.</div>
+      </div>
+      <div class="card">
+        <div class="card-icon">// Module 4</div>
+        <div class="card-title">FLIGHT HUB AI</div>
+        <div class="card-body">Real-time analytics, fleet health monitoring, AI target classification. Runs on your local server — no cloud required.</div>
+      </div>
+      <div class="card">
+        <div class="card-icon">// Module 5</div>
+        <div class="card-title">FIRST RESPONDER</div>
+        <div class="card-body">Alarm triggers automatic takeoff. Airborne in 52 seconds. Zero pilots. Indoor + outdoor seamless navigation.</div>
+      </div>
+      <div class="card">
+        <div class="card-icon">// Deployment</div>
+        <div class="card-title">YOUR HARDWARE</div>
+        <div class="card-body">Works on what you already own via MAVLink protocol. Or we supply STRIX / DAFR platforms ready to fly.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- —— S4 FIRST RESPONDER —— -->
+<section class="slide" id="s4" style="background:var(--surface)">
+  <div class="scanline"></div>
+  <div class="inner split">
+    <div class="L">
+      <div class="eye">// Critical Use Case</div>
+      <div class="H" style="font-size:clamp(52px,6.5vw,92px)">
+        DRONE AS<br><span class="a">FIRST</span><br>RESPONDER
+      </div>
+      <div class="bignum" style="margin-top:32px">52<sub>sec</sub></div>
+      <div class="biglabel">Alarm — Airborne</div>
+      <div class="lead" style="font-size:18px;margin-top:24px">
+        Before a police car leaves the station, the drone is already on scene —
+        <strong>streaming live thermal video, tracking targets, mapping the environment.</strong>
+        Zero pilots. Fully autonomous.
+      </div>
+      <div class="tags">
+        <span class="tag">Indoor SLAM</span>
+        <span class="tag">Thermal Vision</span>
+        <span class="tag">AI Target Track</span>
+        <span class="tag">Zero Pilots</span>
+        <span class="tag">Smoke &amp; Darkness</span>
+      </div>
+    </div>
+    <div class="R" style="position:relative;align-self:stretch;display:flex;flex-direction:column;min-height:480px">
+      <canvas id="respCv" style="flex:1;border:1px solid var(--border);background:#010306;display:block;width:100%"></canvas>
+      <div id="respHud" style="position:absolute;top:14px;left:14px;font-family:var(--mono);font-size:12px;color:var(--acc);line-height:2">—</div>
+      <div style="position:absolute;top:14px;right:14px;font-family:var(--mono);font-size:12px;text-align:right;line-height:2">
+        GPS: <span class="rl">DENIED</span><br>SLAM: <span class="gl">ACTIVE</span><br>THERMAL: <span class="gl">ON</span>
+      </div>
+      <div style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:10px;letter-spacing:3px;color:rgba(255,58,0,.5);white-space:nowrap">LIVE SIMULATION — REAL ALGORITHM</div>
+    </div>
+  </div>
+</section>
+
+<!-- —— S5 COLLISION —— -->
+<section class="slide" id="s5">
+  <div class="scanline"></div>
+  <div class="inner split">
+    <div class="L" style="position:relative;align-self:stretch;display:flex;flex-direction:column;min-height:480px">
+      <canvas id="collCv" style="flex:1;border:1px solid var(--border);background:#010306;display:block;width:100%"></canvas>
+      <div style="position:absolute;bottom:14px;left:14px;font-family:var(--mono);font-size:12px;color:var(--acc)">COLLISION AI: ACTIVE &nbsp;·&nbsp; 360° LIDAR</div>
+    </div>
+    <div class="R">
+      <div class="eye">// Collision Avoidance AI</div>
+      <div class="H" style="font-size:clamp(48px,6vw,86px)">
+        FLY WHERE<br><span class="r">NO PILOT</span><br>WOULD GO.
+      </div>
+      <div class="lead" style="font-size:18px;margin-top:24px">
+        Dense rubble. Burning buildings. Underground tunnels.
+        <strong>Our AI operates in environments that are physically impossible for human pilots.</strong>
+      </div>
+      <div class="flist" style="margin-top:28px">
+        <div class="frow">
+          <div class="fmark ok" style="font-size:22px;font-family:var(--disp)">0ms</div>
+          <div><div class="ftitle">Reaction Latency</div><div class="fsub">Instantaneous obstacle detection and avoidance. No lag. No hesitation.</div></div>
+        </div>
+        <div class="frow">
+          <div class="fmark ok" style="font-size:22px;font-family:var(--disp)">360°</div>
+          <div><div class="ftitle">Full Sphere Detection</div><div class="fsub">Simultaneous detection in all directions including moving obstacles and falling debris.</div></div>
+        </div>
+        <div class="frow">
+          <div class="fmark ok" style="font-size:22px;font-family:var(--disp)">±8cm</div>
+          <div><div class="ftitle">SLAM Precision</div><div class="fsub">Builds a 3D map in real time. Knows exactly where it is even with zero GPS signal.</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- —— S6 LIVE SIM —— -->
+<section class="slide" id="s6" style="background:var(--surface)">
+  <div class="scanline"></div>
+  <div class="inner" style="padding-top:80px;padding-bottom:80px">
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:20px;flex-shrink:0;gap:32px">
+      <div>
+        <div class="eye">// This is not a video — this is the real algorithm</div>
+        <div class="H" style="font-size:clamp(44px,5vw,74px)">WATCH THE ALGORITHM <span class="a">RUN LIVE.</span></div>
+      </div>
+      <div style="text-align:right;flex-shrink:0">
+        <div style="font-family:var(--mono);font-size:11px;letter-spacing:2px;color:var(--red);border:1px solid rgba(255,58,0,.3);padding:7px 16px;margin-bottom:12px">SAME CODE DEPLOYED ON REAL DRONES IN FIELD</div>
+        <div class="simtabs">
+          <button class="stab on" onclick="setSim(0)">GPS-Denied SLAM</button>
+          <button class="stab" onclick="setSim(1)">Multi-Drone GCS</button>
+          <button class="stab" onclick="setSim(2)">Scout — Execute</button>
+        </div>
+      </div>
+    </div>
+    <div class="simwrap">
+      <canvas id="simCv"></canvas>
+      <div class="shudL" id="shudL"></div>
+      <div class="shudR" id="shudR"></div>
+      <div class="struth" id="struth">GPS-DENIED SLAM NAVIGATION</div>
+    </div>
+  </div>
+</section>
+
+
+<!-- —— S_TIN TOTAL INTELLIGENCE NETWORK —— -->
+<section class="slide" id="stin" style="background:var(--surface)">
+  <canvas class="bgc" id="ctin"></canvas>
+  <div class="scanline"></div>
+  <div class="inner">
+    <div class="eye">// Optional: Total Intelligence Network</div>
+    <div class="H" style="font-size:clamp(52px,6vw,88px)">
+      EVERY ASSET.<br><span class="a">ONE BRAIN.</span><br><span class="d">YOUR SERVERS.</span>
+    </div>
+    <div class="lead" style="max-width:760px">
+      Beyond drones — we can build a <strong>complete autonomous intelligence layer</strong>
+      for your entire operation. Every sensor, every vehicle, every camera feeds into
+      one local AI that sees everything and acts instantly.
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:40px;margin-top:40px;align-items:start">
+
+      <!-- INPUT NODES -->
+      <div>
+        <div style="font-family:var(--mono);font-size:11px;letter-spacing:3px;color:var(--acc);text-transform:uppercase;margin-bottom:16px">// Feeds Into The System</div>
+        <div style="display:flex;flex-direction:column;gap:1px;background:var(--border);border:1px solid var(--border)">
+          <div style="background:var(--panel);padding:18px 24px;display:flex;align-items:center;gap:18px">
+            <div style="font-family:var(--mono);font-size:20px;color:var(--acc);min-width:36px">▸</div>
+            <div><div style="font-size:17px;color:var(--white);font-weight:500;margin-bottom:4px">Small Drones — Swarm & Recon</div><div style="font-size:14px;color:var(--text)">GPS-denied indoor/outdoor, SLAM, thermal, first responder</div></div>
+          </div>
+          <div style="background:var(--panel);padding:18px 24px;display:flex;align-items:center;gap:18px">
+            <div style="font-family:var(--mono);font-size:20px;color:var(--acc);min-width:36px">▸</div>
+            <div><div style="font-size:17px;color:var(--white);font-weight:500;margin-bottom:4px">Large Drones — ISR & Payload</div><div style="font-size:14px;color:var(--text)">Heavy-lift platforms, long-range surveillance, area denial</div></div>
+          </div>
+          <div style="background:var(--panel);padding:18px 24px;display:flex;align-items:center;gap:18px">
+            <div style="font-family:var(--mono);font-size:20px;color:var(--acc);min-width:36px">▸</div>
+            <div><div style="font-size:17px;color:var(--white);font-weight:500;margin-bottom:4px">Ground Vehicles — UGV</div><div style="font-size:14px;color:var(--text)">Autonomous patrol vehicles, perimeter enforcement, logistics</div></div>
+          </div>
+          <div style="background:var(--panel);padding:18px 24px;display:flex;align-items:center;gap:18px">
+            <div style="font-family:var(--mono);font-size:20px;color:var(--acc);min-width:36px">▸</div>
+            <div><div style="font-size:17px;color:var(--white);font-weight:500;margin-bottom:4px">Fixed Cameras — CCTV Mesh</div><div style="font-size:14px;color:var(--text)">Existing camera infrastructure integrated — zero hardware replacement</div></div>
+          </div>
+          <div style="background:var(--panel);padding:18px 24px;display:flex;align-items:center;gap:18px">
+            <div style="font-family:var(--mono);font-size:20px;color:var(--acc);min-width:36px">▸</div>
+            <div><div style="font-size:17px;color:var(--white);font-weight:500;margin-bottom:4px">Sensors — Radar, Acoustic, Seismic</div><div style="font-size:14px;color:var(--text)">Any data source with an API or stream can be ingested</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- THE BRAIN -->
+      <div>
+        <div style="font-family:var(--mono);font-size:11px;letter-spacing:3px;color:var(--acc);text-transform:uppercase;margin-bottom:16px">// The Intelligence Core</div>
+        <div style="background:var(--panel);border:1px solid var(--border);padding:32px;position:relative;overflow:hidden">
+          <div style="position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--acc),var(--green),transparent)"></div>
+          <div style="font-family:var(--disp);font-size:48px;color:var(--acc);letter-spacing:3px;line-height:1;margin-bottom:20px">LOCAL LLM<br>+ BBA AI</div>
+          <div style="font-size:16px;color:var(--text);line-height:1.65;margin-bottom:24px">
+            A <strong style="color:var(--white)">large language model runs entirely on your servers</strong> —
+            no internet, no cloud, no data leaving your facility.
+            It understands natural language commands, writes mission plans,
+            explains what every sensor is seeing, and coordinates all assets in real time.
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border);border:1px solid var(--border)">
+            <div style="background:var(--bg);padding:16px 18px">
+              <div style="font-family:var(--mono);font-size:11px;color:var(--green);letter-spacing:1px;margin-bottom:6px">✓ Air-Gapped</div>
+              <div style="font-size:14px;color:var(--text)">Zero internet dependency. Runs offline, classified environments ready.</div>
+            </div>
+            <div style="background:var(--bg);padding:16px 18px">
+              <div style="font-family:var(--mono);font-size:11px;color:var(--green);letter-spacing:1px;margin-bottom:6px">✓ Natural Language</div>
+              <div style="font-size:14px;color:var(--text)">"Send 3 drones to sector 7, thermal mode" — spoken or typed.</div>
+            </div>
+            <div style="background:var(--bg);padding:16px 18px">
+              <div style="font-family:var(--mono);font-size:11px;color:var(--green);letter-spacing:1px;margin-bottom:6px">✓ Cross-Asset Fusion</div>
+              <div style="font-size:14px;color:var(--text)">Drone sees a target — camera confirms — UGV dispatched. Automatic.</div>
+            </div>
+            <div style="background:var(--bg);padding:16px 18px">
+              <div style="font-family:var(--mono);font-size:11px;color:var(--green);letter-spacing:1px;margin-bottom:6px">✓ Your Data Only</div>
+              <div style="font-size:14px;color:var(--text)">Trained on your operational context. Your maps, your protocols.</div>
+            </div>
+          </div>
+        </div>
+        <div style="margin-top:16px;padding:18px 24px;border:1px solid rgba(0,200,255,.2);background:rgba(0,200,255,.04)">
+          <div style="font-family:var(--mono);font-size:12px;color:var(--acc);letter-spacing:2px;text-transform:uppercase;margin-bottom:8px">// This is an option — not a requirement</div>
+          <div style="font-size:15px;color:var(--text);line-height:1.6">Start with drones only. Add cameras, UGVs, and local LLM when you're ready. The platform is designed to grow with your operation.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- —— S7 SECURITY —— -->
+<section class="slide" id="s7">
+  <canvas class="bgc" id="c7"></canvas>
+  <div class="scanline"></div>
+  <div class="inner">
+    <div class="eye">// Total Security AI Solution</div>
+    <div class="H" style="font-size:clamp(56px,6.5vw,96px)">TOTAL <span class="a">SECURITY.</span><br><span class="d">ONE PLATFORM.</span></div>
+    <div class="lead" style="max-width:720px">
+      Border patrol. Urban surveillance. First response. ISR. Critical infrastructure.
+      <strong>One AI platform manages it all — on your servers, air-gapped if needed.</strong>
+    </div>
+    <div class="cgrid">
+      <div class="card"><div class="card-icon">// 24/7 Autonomous</div><div class="card-title">BORDER PATROL</div><div class="card-body">Kilometers of autonomous coverage. AI detects intrusions and tracks targets even under GPS jamming. Zero operators needed.</div></div>
+      <div class="card"><div class="card-icon">// AI Vision</div><div class="card-title">URBAN SURVEILLANCE</div><div class="card-body">Multiple drones, one AI brain. Person tracking, anomaly detection, crowd analysis. Indoor and outdoor seamless.</div></div>
+      <div class="card"><div class="card-icon">// 52 seconds</div><div class="card-title">RAPID RESPONSE</div><div class="card-body">Incident triggered — drone airborne in 52 seconds. Live thermal feed. Target tracking. Fully autonomous navigation.</div></div>
+      <div class="card"><div class="card-icon">// EW-Resistant</div><div class="card-title">ISR OPERATIONS</div><div class="card-body">GPS-denied navigation. AI target classification. Swarm coordination. Zero pilot exposure risk. Air-gap ready.</div></div>
+      <div class="card"><div class="card-icon">// Always On</div><div class="card-title">INFRASTRUCTURE</div><div class="card-body">Power grids, pipelines, facilities. Autonomous inspection, thermal anomaly detection, continuous coverage.</div></div>
+      <div class="card"><div class="card-icon">// Data Sovereignty</div><div class="card-title">LOCAL AI SERVER</div><div class="card-body">All AI processing on your hardware. No cloud. Data never leaves your network. Air-gapped deployment available.</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- —— S8 AGNOSTIC —— -->
+<section class="slide" id="s8" style="background:var(--surface)">
+  <canvas class="bgc" id="c8"></canvas>
+  <div class="scanline"></div>
+  <div class="inner split">
+    <div class="L">
+      <div class="eye">// Hardware-Agnostic Platform</div>
+      <div class="H" style="font-size:clamp(52px,6vw,90px)">YOUR DRONES.<br><span class="a">OUR BRAIN.</span><br><span class="d">YOUR CONTROL.</span></div>
+      <div class="lead" style="margin-top:28px">
+        You don't need new hardware. BBA integrates via MAVLink —
+        the universal drone protocol. <strong>We've beaten DJI in government tenders
+        without replacing a single drone.</strong>
+      </div>
+      <div class="flist" style="margin-top:32px">
+        <div class="frow"><div class="fmark ok">✓</div><div><div class="ftitle">DJI Enterprise</div><div class="fsub">Full integration. All modules active on existing DJI hardware.</div></div></div>
+        <div class="frow"><div class="fmark ok">✓</div><div><div class="ftitle">ArduPilot / PX4</div><div class="fsub">Open source flight controllers. Full support, field tested in 3 countries.</div></div></div>
+        <div class="frow"><div class="fmark ok">✓</div><div><div class="ftitle">Custom Hardware</div><div class="fsub">Any MAVLink-compatible drone. Integration done in days, not months.</div></div></div>
+        <div class="frow"><div class="fmark ok">✓</div><div><div class="ftitle">BBA STRIX / DAFR</div><div class="fsub">Don't have drones? We supply — natively integrated, ready to fly.</div></div></div>
+      </div>
+    </div>
+    <div class="R" style="padding-left:20px">
+      <div style="font-family:var(--mono);font-size:11px;letter-spacing:3px;color:var(--acc);text-transform:uppercase;margin-bottom:20px;text-align:center">Active Deployments</div>
+      <div class="dep-grid">
+        <div class="dep"><div class="dep-cc">TR</div><div class="dep-name">Turkey</div><div class="dep-sub">Turkey Petroleum<br>Hepsiburada</div></div>
+        <div class="dep"><div class="dep-cc">UAE</div><div class="dep-name">United Arab Emirates</div><div class="dep-sub">Ariesmar Maritime<br>Operations</div></div>
+        <div class="dep"><div class="dep-cc">DJ</div><div class="dep-name">Djibouti</div><div class="dep-sub">Government<br>Contract</div></div>
+        <div class="dep" style="border:1px solid rgba(0,200,255,.3)"><div class="dep-cc" style="color:var(--acc)">PK</div><div class="dep-name">Pakistan</div><div class="dep-sub" style="color:var(--green)">In Discussion —<br>You're Here Now</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- —— S9 CTA —— -->
+<section class="slide" id="s9">
+  <canvas class="bgc" id="c9"></canvas>
+  <div class="scanline"></div>
+  <div class="inner mid">
+    <div class="eye">// Let's fly together — right now</div>
+    <div class="H" style="font-size:clamp(64px,9vw,136px)">
+      WE'LL SHOW YOU<br><span class="a">LIVE.</span><br><span class="d">RIGHT NOW.</span>
+    </div>
+    <div class="lead" style="margin-top:32px;max-width:820px">
+      No slides. No videos. No promises.
+      <strong>We demo in simulation because our platform runs on any hardware.</strong>
+      The algorithm flying here is the exact code deployed in Turkey, UAE, and Djibouti.
+      Let us run a live scenario for your use case — in this room, today.
+    </div>
+    <div class="tags" style="justify-content:center;margin-top:32px">
+      <span class="tag">Border Patrol Demo</span>
+      <span class="tag">First Responder Demo</span>
+      <span class="tag">GPS-Denied Flight</span>
+      <span class="tag">Swarm Coordination</span>
+      <span class="tag">Your Custom Scenario</span>
+    </div>
+    <div style="display:flex;gap:24px;margin-top:48px;justify-content:center;align-items:center;flex-wrap:wrap">
+      <a href="mailto:info@bbavtol.com" class="btn-big">START THE DEMO →</a>
+      <a href="tel:+905344318734" class="btn-out">+90 534 431 87 34</a>
+    </div>
+    <div style="display:flex;gap:60px;justify-content:center;margin-top:40px">
+      <div style="text-align:center"><div style="font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:8px">Email</div><div style="font-family:var(--mono);font-size:15px;color:var(--text)">info@bbavtol.com</div></div>
+      <div style="text-align:center"><div style="font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:8px">Based in</div><div style="font-family:var(--mono);font-size:15px;color:var(--text)">İzmir, Turkey</div></div>
+    </div>
+  </div>
+</section>
+
+<script>
+// —— DOTS NAV ——
+const TOT=10;
+const pdots=document.getElementById('pdots');
+for(let i=0;i<TOT;i++){
+  const d=document.createElement('div');d.className='pdot';
+  d.onclick=()=>document.getElementById('s'+(i+1)).scrollIntoView({behavior:'smooth'});
+  pdots.appendChild(d);
+}
+
+// track active slide via IntersectionObserver
+const slideEls=document.querySelectorAll('.slide');
+const io=new IntersectionObserver(entries=>{
+  entries.forEach(e=>{
+    if(e.isIntersecting&&e.intersectionRatio>.5){
+      const idx=Array.from(slideEls).indexOf(e.target);
+      pdots.querySelectorAll('.pdot').forEach((d,i)=>d.classList.toggle('on',i===idx));
+      onEnter(idx);
+    }
+  });
+},{threshold:.5});
+slideEls.forEach(s=>io.observe(s));
+
+// —— UTILS ——
+const lerp=(a,b,t)=>a+(b-a)*t;
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function drawDrone(cx,x,y,sz,col){
+  cx.strokeStyle=col;cx.lineWidth=1.5;
+  [[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([dx,dy])=>{
+    cx.beginPath();cx.moveTo(x,y);cx.lineTo(x+dx*sz,y+dy*sz);cx.stroke();
+    cx.beginPath();cx.arc(x+dx*sz,y+dy*sz,sz*.45,0,Math.PI*2);cx.stroke();
+  });
+  cx.beginPath();cx.arc(x,y,sz*.28,0,Math.PI*2);cx.fillStyle=col;cx.fill();
+}
+
+// —— SWARM BG ——
+const bgDone={};
+function swarmBg(id){
+  if(bgDone[id])return;bgDone[id]=true;
+  const cv=document.getElementById(id);if(!cv)return;
+  const cx=cv.getContext('2d');let W,H,pts=[];
+  const rsz=()=>{W=cv.width=cv.offsetWidth;H=cv.height=cv.offsetHeight;};rsz();
+  class P{
+    constructor(){this.x=rnd(0,W||800);this.y=rnd(0,H||600);this.vx=rnd(-.4,.4);this.vy=rnd(-.4,.4);this.r=rnd(1,2.5);this.p=rnd(0,6.28);this.tr=[];}
+    tick(){this.p+=.03;this.tr.push({x:this.x,y:this.y});if(this.tr.length>10)this.tr.shift();this.x+=this.vx;this.y+=this.vy;if(this.x<0)this.x=W;if(this.x>W)this.x=0;if(this.y<0)this.y=H;if(this.y>H)this.y=0;}
+    draw(){for(let i=1;i<this.tr.length;i++){cx.beginPath();cx.moveTo(this.tr[i-1].x,this.tr[i-1].y);cx.lineTo(this.tr[i].x,this.tr[i].y);cx.strokeStyle='rgba(0,200,255,'+i/this.tr.length*.14+')';cx.lineWidth=.8;cx.stroke();}cx.beginPath();cx.arc(this.x,this.y,this.r,0,6.28);cx.fillStyle='rgba(0,200,255,'+(0.35+(Math.sin(this.p)+1)/2*.4)+')';cx.fill();}
+  }
+  const tick=()=>{
+    cx.fillStyle='rgba(2,5,7,.2)';cx.fillRect(0,0,W,H);
+    cx.strokeStyle='rgba(26,42,58,.2)';cx.lineWidth=.5;
+    for(let x=0;x<W;x+=55){cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,H);cx.stroke();}
+    for(let y=0;y<H;y+=55){cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);cx.stroke();}
+    for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){const dx=pts[i].x-pts[j].x,dy=pts[i].y-pts[j].y,d=Math.sqrt(dx*dx+dy*dy);if(d<100){cx.beginPath();cx.moveTo(pts[i].x,pts[i].y);cx.lineTo(pts[j].x,pts[j].y);cx.strokeStyle='rgba(0,200,255,'+(1-d/100)*.08+')';cx.lineWidth=.5;cx.stroke();}}
+    pts.forEach(p=>{p.tick();p.draw();});
+    requestAnimationFrame(tick);
+  };
+  pts=Array.from({length:40},()=>new P());tick();
+  window.addEventListener('resize',rsz);
+}
+
+// —— RESPONDER ——
+let respId=null;
+function startResp(){
+  if(respId)return;
+  const cv=document.getElementById('respCv');if(!cv)return;
+  const cx=cv.getContext('2d');let W,H,fr=0;
+  const rsz=()=>{W=cv.width=cv.offsetWidth;H=cv.height=cv.offsetHeight;};rsz();
+  const d={x:.08,y:.5,tr:[]};const slm=[];
+  const tgts=[{x:.64,y:.5,f:false},{x:.28,y:.73,f:false}];let pct=0;
+  const rooms=[[.2,.08,.3,.28],[.52,.08,.28,.28],[.2,.38,.22,.24],[.44,.38,.36,.24],[.2,.64,.3,.3],[.52,.64,.28,.3]];
+  const tick=()=>{
+    fr++;cx.fillStyle='rgba(1,3,6,.3)';cx.fillRect(0,0,W,H);
+    cx.strokeStyle='rgba(0,200,255,.025)';cx.lineWidth=.5;
+    for(let x=0;x<W;x+=28){cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,H);cx.stroke();}
+    for(let y=0;y<H;y+=28){cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);cx.stroke();}
+    rooms.forEach(([rx,ry,rw,rh])=>{cx.strokeStyle='rgba(26,42,58,.9)';cx.lineWidth=1.5;cx.strokeRect(rx*W,ry*H,rw*W,rh*H);});
+    cx.strokeStyle='rgba(0,200,255,.2)';cx.lineWidth=2;cx.strokeRect(.2*W,.08*H,.6*W,.86*H);
+    const t=fr%300/300;
+    if(fr%300===0){d.tr=[];slm.length=0;pct=0;tgts.forEach(t=>t.f=false);}
+    d.x=Math.max(.22,Math.min(.78,.08+t*.78+Math.sin(t*Math.PI*4)*.1));
+    d.y=Math.max(.11,Math.min(.92,.5+Math.sin(t*Math.PI*3)*.34));
+    pct=Math.min(100,t*108);
+    d.tr.push({x:d.x*W,y:d.y*H});if(d.tr.length>60)d.tr.shift();
+    if(fr%2===0){const a=rnd(0,6.28),r=rnd(18,65);slm.push({x:d.x*W+Math.cos(a)*r,y:d.y*H+Math.sin(a)*r,age:0});}
+    for(let i=slm.length-1;i>=0;i--){const p=slm[i];p.age++;if(p.age>200)slm.splice(i,1);else{cx.beginPath();cx.arc(p.x,p.y,1.5,0,6.28);cx.fillStyle='rgba(0,255,136,'+Math.max(0,.5-p.age*.003)+')';cx.fill();}}
+    for(let i=1;i<d.tr.length;i++){cx.beginPath();cx.moveTo(d.tr[i-1].x,d.tr[i-1].y);cx.lineTo(d.tr[i].x,d.tr[i].y);cx.strokeStyle='rgba(0,200,255,'+i/d.tr.length*.5+')';cx.lineWidth=1.5;cx.stroke();}
+    for(let i=0;i<8;i++){const a=fr*.06+i*Math.PI/4;cx.beginPath();cx.moveTo(d.x*W,d.y*H);cx.lineTo(d.x*W+Math.cos(a)*52,d.y*H+Math.sin(a)*52);cx.strokeStyle='rgba(0,255,136,.1)';cx.lineWidth=.5;cx.stroke();}
+    tgts.forEach(tg=>{const dx=d.x-tg.x,dy=d.y-tg.y;if(Math.sqrt(dx*dx+dy*dy)<.08)tg.f=true;const col=tg.f?'#ff3a00':'#ffaa00';const p=(Math.sin(fr*.07)+1)/2;cx.beginPath();cx.arc(tg.x*W,tg.y*H,11+p*4,0,6.28);cx.strokeStyle=tg.f?'rgba(255,58,0,'+(p*.4+.15)+')':'rgba(255,170,0,'+(p*.4+.15)+')';cx.lineWidth=1;cx.stroke();cx.beginPath();cx.arc(tg.x*W,tg.y*H,4,0,6.28);cx.fillStyle=col;cx.fill();if(tg.f){cx.font='10px Share Tech Mono';cx.fillStyle=col;cx.textAlign='center';cx.fillText('TARGET FOUND',tg.x*W,tg.y*H-20);}});
+    drawDrone(cx,d.x*W,d.y*H,10,'#00c8ff');
+    document.getElementById('respHud').innerHTML='ALT: '+(12+Math.sin(fr*.02)*1.5).toFixed(1)+'m<br>MODE: GPS-DENIED<br>SLAM: '+pct.toFixed(0)+'%<br>FOUND: '+tgts.filter(t=>t.f).length+'/'+tgts.length;
+    cx.textAlign='left';respId=requestAnimationFrame(tick);
+  };tick();window.addEventListener('resize',rsz);
+}
+
+// —— COLLISION ——
+let collId=null;
+function startColl(){
+  if(collId)return;
+  const cv=document.getElementById('collCv');if(!cv)return;
+  const cx=cv.getContext('2d');let W,H,fr=0;
+  const rsz=()=>{W=cv.width=cv.offsetWidth;H=cv.height=cv.offsetHeight;};rsz();
+  const obs=[{x:.35,y:.25,r:.07},{x:.6,y:.45,r:.09},{x:.25,y:.6,r:.06},{x:.7,y:.7,r:.08},{x:.5,y:.15,r:.05},{x:.4,y:.75,r:.07},{x:.75,y:.3,r:.06}];
+  const d={x:.08,y:.5,tr:[]};
+  const tick=()=>{
+    fr++;cx.fillStyle='rgba(1,3,6,.3)';cx.fillRect(0,0,W,H);
+    cx.strokeStyle='rgba(0,200,255,.025)';cx.lineWidth=.5;
+    for(let x=0;x<W;x+=30){cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,H);cx.stroke();}
+    for(let y=0;y<H;y+=30){cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);cx.stroke();}
+    const t=fr*.008;d.x=Math.max(.04,Math.min(.96,.08+t*.85));d.y=Math.max(.04,Math.min(.96,.5+Math.sin(t*1.8)*Math.cos(t*.9)*.34+Math.sin(t*3.2)*.12));
+    if(fr%380===0)d.tr=[];
+    obs.forEach(o=>{const dx=d.x-o.x,dy=d.y-o.y,dist=Math.sqrt(dx*dx+dy*dy),near=dist<o.r+.09;cx.beginPath();cx.arc(o.x*W,o.y*H,o.r*Math.min(W,H),0,6.28);cx.fillStyle=near?'rgba(255,58,0,.14)':'rgba(22,32,48,.9)';cx.fill();cx.strokeStyle=near?'rgba(255,58,0,.85)':'rgba(0,200,255,.2)';cx.lineWidth=1.5;cx.stroke();if(near){const p=(Math.sin(fr*.1)+1)/2;cx.beginPath();cx.arc(o.x*W,o.y*H,(o.r+.03+p*.02)*Math.min(W,H),0,6.28);cx.strokeStyle='rgba(255,58,0,'+(p*.3+.2)+')';cx.lineWidth=1;cx.stroke();}});
+    d.tr.push({x:d.x*W,y:d.y*H});if(d.tr.length>80)d.tr.shift();
+    for(let i=1;i<d.tr.length;i++){cx.beginPath();cx.moveTo(d.tr[i-1].x,d.tr[i-1].y);cx.lineTo(d.tr[i].x,d.tr[i].y);cx.strokeStyle='rgba(0,200,255,'+i/d.tr.length*.55+')';cx.lineWidth=1.5;cx.stroke();}
+    for(let i=0;i<12;i++){const a=fr*.04+i*Math.PI/6;cx.beginPath();cx.moveTo(d.x*W,d.y*H);cx.lineTo(d.x*W+Math.cos(a)*68,d.y*H+Math.sin(a)*68);cx.strokeStyle='rgba(0,255,136,.12)';cx.lineWidth=.5;cx.stroke();}
+    drawDrone(cx,d.x*W,d.y*H,10,'#00c8ff');cx.textAlign='left';collId=requestAnimationFrame(tick);
+  };tick();window.addEventListener('resize',rsz);
+}
+
+// —— SIMULATION ——
+let sMode=0,sFr=0,sId=null,sd={};
+const simCv=document.getElementById('simCv');
+const simCx=simCv.getContext('2d');
+function rsimCv(){simCv.width=simCv.offsetWidth;simCv.height=simCv.offsetHeight;}
+function setSim(m){
+  document.querySelectorAll('.stab').forEach((t,i)=>t.classList.toggle('on',i===m));
+  sMode=m;sFr=0;if(sId)cancelAnimationFrame(sId);
+  const lbs=['GPS-DENIED SLAM NAVIGATION','MULTI-DRONE AI GCS','SCOUT → MAP → EXECUTE'];
+  document.getElementById('struth').textContent=lbs[m];iSD();rSim();
+}
+function iSD(){
+  const W=simCv.width,H=simCv.height;
+  if(sMode===0){sd={d:{x:W*.08,y:H*.5,tr:[]},slm:[],obs:[{x:W*.28,y:H*.3,r:32},{x:W*.52,y:H*.65,r:42},{x:W*.72,y:H*.38,r:26},{x:W*.42,y:H*.18,r:22},{x:W*.65,y:H*.75,r:28}],pct:0};}
+  else if(sMode===1){const gx=W/2,gy=H/2;sd={g:{x:gx,y:gy},dr:Array.from({length:7},(_,i)=>{const a=i/7*6.28,r=Math.min(W,H)*.32;return{x:gx+Math.cos(a)*r*.3,y:gy+Math.sin(a)*r*.3,tx:0,ty:0,tr:[]};})}}
+  else{sd={ph:0,pt:0,sc:{x:W*.08,y:H*.5,tr:[]},mp:0,sw:Array.from({length:6},(_,i)=>({x:W*.06,y:H*.2+i*H*.11,tr:[],t:0,go:false})),tgs:[]};}
+}
+function rSim(){
+  const W=simCv.width,H=simCv.height;sFr++;
+  simCx.fillStyle='rgba(1,3,6,.28)';simCx.fillRect(0,0,W,H);
+  simCx.strokeStyle='rgba(0,200,255,.03)';simCx.lineWidth=.5;
+  for(let x=0;x<W;x+=40){simCx.beginPath();simCx.moveTo(x,0);simCx.lineTo(x,H);simCx.stroke();}
+  for(let y=0;y<H;y+=40){simCx.beginPath();simCx.moveTo(0,y);simCx.lineTo(W,y);simCx.stroke();}
+  if(sMode===0)dSLAM(W,H);else if(sMode===1)dGCS(W,H);else dScout(W,H);
+  sId=requestAnimationFrame(rSim);
+}
+function dSLAM(W,H){
+  const d=sd.d,t=sFr*.014;d.x=W*.08+t*W*.9;d.y=H*.5+Math.sin(t*1.2)*H*.32+Math.sin(t*2.8)*H*.12;
+  if(d.x>W*.96){sFr=0;sd.slm=[];sd.pct=0;}
+  sd.obs.forEach(o=>{simCx.beginPath();simCx.arc(o.x,o.y,o.r,0,6.28);simCx.fillStyle='rgba(255,58,0,.08)';simCx.fill();simCx.strokeStyle='rgba(255,58,0,.35)';simCx.lineWidth=1;simCx.stroke();});
+  d.tr.push({x:d.x,y:d.y});if(d.tr.length>90)d.tr.shift();
+  for(let i=1;i<d.tr.length;i++){simCx.beginPath();simCx.moveTo(d.tr[i-1].x,d.tr[i-1].y);simCx.lineTo(d.tr[i].x,d.tr[i].y);simCx.strokeStyle='rgba(0,200,255,'+i/d.tr.length*.55+')';simCx.lineWidth=1.5;simCx.stroke();}
+  if(sFr%2===0){const a=rnd(0,6.28),r=rnd(20,80);sd.slm.push({x:d.x+Math.cos(a)*r,y:d.y+Math.sin(a)*r,age:0});sd.pct=Math.min(100,sd.pct+.25);}
+  for(let i=sd.slm.length-1;i>=0;i--){const p=sd.slm[i];p.age++;if(p.age>350)sd.slm.splice(i,1);else{simCx.beginPath();simCx.arc(p.x,p.y,1.5,0,6.28);simCx.fillStyle='rgba(0,255,136,'+Math.max(.08,.55-p.age*.002)+')';simCx.fill();}}
+  for(let i=0;i<8;i++){const a=sFr*.055+i*Math.PI/4;simCx.beginPath();simCx.moveTo(d.x,d.y);simCx.lineTo(d.x+Math.cos(a)*62,d.y+Math.sin(a)*62);simCx.strokeStyle='rgba(0,255,136,.12)';simCx.lineWidth=.5;simCx.stroke();}
+  drawDrone(simCx,d.x,d.y,11,'#00c8ff');
+  document.getElementById('shudL').innerHTML='ALT: '+(85+Math.sin(sFr*.025)*4).toFixed(1)+'m<br>SLAM MAP: '+sd.pct.toFixed(0)+'%<br>OBSTACLES: '+sd.obs.length+' DETECTED<br>SPEED: '+(4.5+Math.random()*.4).toFixed(1)+' m/s';
+  document.getElementById('shudR').innerHTML='GPS: <span style="color:#ff3a00">JAMMED</span><br>SLAM: <span style="color:#00ff88">ACTIVE</span><br>COLLISION: <span style="color:#00ff88">SAFE</span><br>LIDAR: <span style="color:#00ff88">360°</span>';
+}
+function dGCS(W,H){
+  const g=sd.g;
+  sd.dr.forEach((d,i)=>{const a=i/7*6.28+sFr*.004,orb=Math.min(W,H)*.38;d.tx=g.x+Math.cos(a)*orb*(1+Math.sin(sFr*.008+i)*.15);d.ty=g.y+Math.sin(a)*orb*(1+Math.cos(sFr*.01+i)*.15);d.x=lerp(d.x,d.tx,.04);d.y=lerp(d.y,d.ty,.04);d.tr.push({x:d.x,y:d.y});if(d.tr.length>35)d.tr.shift();const dash=(sFr*2.5+i*22)%50;simCx.setLineDash([5,8]);simCx.lineDashOffset=-dash;simCx.beginPath();simCx.moveTo(g.x,g.y);simCx.lineTo(d.x,d.y);simCx.strokeStyle='rgba(0,200,255,'+(Math.sin(sFr*.04+i)*.06+.1)+')';simCx.lineWidth=1;simCx.stroke();simCx.setLineDash([]);for(let j=1;j<d.tr.length;j++){simCx.beginPath();simCx.moveTo(d.tr[j-1].x,d.tr[j-1].y);simCx.lineTo(d.tr[j].x,d.tr[j].y);simCx.strokeStyle='rgba(0,255,136,'+j/d.tr.length*.4+')';simCx.lineWidth=1;simCx.stroke();}drawDrone(simCx,d.x,d.y,9,'#00ff88');simCx.font='9px Share Tech Mono';simCx.fillStyle='rgba(0,255,136,.7)';simCx.fillText('D'+(i+1),d.x+13,d.y-4);});
+  const p=(Math.sin(sFr*.045)+1)/2;simCx.beginPath();simCx.arc(g.x,g.y,18+p*6,0,6.28);simCx.fillStyle='rgba(0,200,255,.08)';simCx.fill();simCx.strokeStyle='rgba(0,200,255,'+(p*.35+.35)+')';simCx.lineWidth=2;simCx.stroke();simCx.font='bold 11px Share Tech Mono';simCx.fillStyle='#00c8ff';simCx.textAlign='center';simCx.fillText('GCS',g.x,g.y+4);simCx.textAlign='left';
+  document.getElementById('shudL').innerHTML='FLEET: 7 UNITS<br>ONLINE: <span style="color:#00ff88">7/7</span><br>COVERAGE: '+(52+sFr*.04).toFixed(1)+'km²';
+  document.getElementById('shudR').innerHTML='AI ROUTING: <span style="color:#00ff88">ON</span><br>SWARM SYNC: <span style="color:#00ff88">LOCKED</span>';
+}
+function dScout(W,H){
+  sd.pt++;if(sd.pt>220&&sd.ph===0){sd.ph=1;sd.pt=0;}if(sd.pt>160&&sd.ph===1){sd.ph=2;sd.pt=0;sd.sw.forEach(d=>d.go=true);}if(sd.pt>200&&sd.ph===2){sFr=0;sd.ph=0;sd.pt=0;sd.mp=0;sd.sc.tr=[];sd.sw.forEach(d=>{d.tr=[];d.t=0;d.go=false;d.x=W*.06;});sd.tgs=[];}
+  if(sd.ph===0){const t=sd.pt/220;sd.sc.x=W*.08+t*W*.82+Math.sin(t*7)*W*.06;sd.sc.y=H*.5+Math.sin(t*5)*H*.35;sd.mp=t;simCx.fillStyle='rgba(0,255,136,'+t*.04+')';simCx.fillRect(W*.08,H*.05,W*.84*t,H*.9);sd.sc.tr.push({x:sd.sc.x,y:sd.sc.y});if(sd.sc.tr.length>100)sd.sc.tr.shift();for(let i=1;i<sd.sc.tr.length;i++){simCx.beginPath();simCx.moveTo(sd.sc.tr[i-1].x,sd.sc.tr[i-1].y);simCx.lineTo(sd.sc.tr[i].x,sd.sc.tr[i].y);simCx.strokeStyle='rgba(0,200,255,'+i/sd.sc.tr.length*.6+')';simCx.lineWidth=1.5;simCx.stroke();}drawDrone(simCx,sd.sc.x,sd.sc.y,11,'#00c8ff');if(t>.4&&sd.tgs.length<4)sd.tgs.push({x:rnd(W*.25,W*.82),y:rnd(H*.12,H*.88)});}
+  sd.tgs.forEach(tg=>{simCx.beginPath();simCx.arc(tg.x,tg.y,13,0,6.28);simCx.strokeStyle='rgba(255,58,0,.55)';simCx.lineWidth=1.5;simCx.stroke();simCx.beginPath();simCx.moveTo(tg.x-18,tg.y);simCx.lineTo(tg.x+18,tg.y);simCx.moveTo(tg.x,tg.y-18);simCx.lineTo(tg.x,tg.y+18);simCx.strokeStyle='rgba(255,58,0,.35)';simCx.lineWidth=1;simCx.stroke();});
+  if(sd.ph===2)sd.sw.forEach((d,i)=>{if(!d.go)return;d.t=Math.min(1,d.t+.007+i*.0005);const tg=sd.tgs[i%sd.tgs.length];if(!tg)return;d.x=lerp(W*.06,tg.x,ease(d.t));d.y=lerp(H*.2+i*H*.11,tg.y,ease(d.t));d.tr.push({x:d.x,y:d.y});if(d.tr.length>45)d.tr.shift();for(let j=1;j<d.tr.length;j++){simCx.beginPath();simCx.moveTo(d.tr[j-1].x,d.tr[j-1].y);simCx.lineTo(d.tr[j].x,d.tr[j].y);simCx.strokeStyle='rgba(0,255,136,'+j/d.tr.length*.5+')';simCx.lineWidth=1;simCx.stroke();}drawDrone(simCx,d.x,d.y,8,'#00ff88');});
+  const phs=['PHASE 1 — SCOUTING','PHASE 2 — AI TARGETING','PHASE 3 — EXECUTE'];
+  document.getElementById('shudL').innerHTML=phs[sd.ph]+'<br>TARGETS: '+sd.tgs.length+'<br>MAP: '+(sd.mp*100).toFixed(0)+'%';
+  document.getElementById('shudR').innerHTML='SCOUT: <span style="color:'+(sd.ph===0?'#00c8ff':'#00ff88')+'">'+(sd.ph===0?'ACTIVE':'DONE')+'</span><br>SWARM: <span style="color:'+(sd.ph===2?'#00ff88':'#3a5060')+'">'+(sd.ph===2?'AIRBORNE':'READY')+'</span>';
+}
+
+// —— ON ENTER ——
+function onEnter(n){
+  if(n===0)swarmBg('c1');
+  if(n===1)swarmBg('c2');
+  if(n===2)swarmBg('c3');
+  if(n===3)startResp();
+  if(n===4)startColl();
+  if(n===5){rsimCv();if(!sId){iSD();rSim();}}
+  if(n===6)swarmBg('ctin');
+  if(n===7)swarmBg('c7');
+  if(n===8)swarmBg('c8');
+  if(n===9)swarmBg('c9');
+}
+onEnter(0);
+</script>
+</body>
+</html>
